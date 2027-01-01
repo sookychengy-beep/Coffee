@@ -143,8 +143,12 @@ BREW = {"espresso": ["espresso"], "filter": ["filter", "pour over", "v60", "batc
         "stovetop": ["stovetop", "moka"]}
 ROAST = {"light": ["light roast", "light-medium", "filter roast", "omni"],
          "medium": ["medium roast", "medium"], "dark": ["dark roast", "dark"]}
-SKIP = ["mug", "cup", "grinder", "kettle", "gift card", "subscription", "tee", "filter paper",
-        "tamper", "scale", "brewer", "cleaner", "tablet", "milk"]
+# Non-coffee products: checked against title + product type
+BAD = re.compile(r"\b(capsules?|pods?|nespresso|nespresso-compatible|machines?|grinders?|kettles?|brewers?|drippers?|chemex|scales?|tampers?|"
+    r"filter papers?|paper filters?|mugs?|keepcups?|tumblers?|gift|vouchers?|subscriptions?|merch|tees?|t-shirts?|hoodies?|apparel|"
+    r"tea|chai|chocolates?|milk|syrups?|cleaners?|descal\w*|tablets?|accessor\w*|equipment|instant|sachets?|bundle kit|books?)\b", re.I)
+# Strong signals from tags only
+BAD_TAGS = re.compile(r"capsule|pod|machine|equipment|merch|accessor|gift", re.I)
 
 def strip(html): return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html or "")).strip()
 
@@ -156,9 +160,12 @@ def parse(roaster, base, p):
     title, body = p["title"], strip(p.get("body_html"))
     tags = " ".join(p.get("tags") or [])
     blob = f"{title} {tags} {body}".lower()
-    if any(s in title.lower() for s in SKIP): return None
-    if not any(re.search(r"\b\d+\s?(g|kg)\b", (v.get("title") or "").lower() + (v.get("option1") or "").lower())
-               for v in p["variants"]) and "coffee" not in blob: return None
+    ptype = (p.get("product_type") or "")
+    if BAD.search(f"{title} {ptype}") or BAD_TAGS.search(tags + " " + ptype): return None
+    # real coffee is sold by weight (250g, 1kg...) -- machines and capsules aren't
+    has_weight = any(re.search(r"\b\d+(\.\d+)?\s?(g|gm|kg)\b", f"{title} {v.get('title') or ''} {v.get('option1') or ''}".lower())
+                     for v in p["variants"])
+    if not has_weight: return None
     m = re.search(r"(?:tasting )?notes?\s*[:\-]\s*([^.|]{5,120})", body, re.I)
     notes = [f for f in FLAVOURS if f in (m.group(1).lower() if m else blob)]
     prices = [float(v["price"]) for v in p["variants"] if v.get("price")]
